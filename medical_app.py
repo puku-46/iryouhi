@@ -15,6 +15,7 @@ from kakeibo_sync import monthly_totals, sync_month_to_kakeibo
 from ocr_core import find_dates, mask_sensitive, normalize_text, prepare_image
 from receipt_parser import parse_receipt
 from ocr_core import to_jpeg as _to_jpeg
+from inbox_tab_medical import render_inbox_tab
 
 st.set_page_config(page_title="医療費アプリ", page_icon="🏥")
 
