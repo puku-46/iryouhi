@@ -471,7 +471,7 @@ if use_sheets():
 else:
     st.caption("💾 保存先：このアプリ内のCSV（テスト用。公開環境では再起動で消えます）")
 
-tab1, tab2, tab3 = st.tabs(["📷 読み取り・登録", "📋 履歴・月合計", "🔬 OCR比較"])
+tab1, tab2, tab3, tab4 = st.tabs(["📷 読み取り・登録", "📋 履歴・月合計", "🔬 OCR比較", "📥 受付箱"])
 
 # ---------- タブ1：読み取り・登録 ----------
 with tab1:
@@ -621,6 +621,16 @@ with tab1:
             st.session_state["flash"] = msg
             st.session_state["uploader_ver"] = ver + 1     # 写真の選択をリセット
             st.rerun()
+            
+# ---------- タブ4：受付箱（OCR受付アプリから取り込む） ----------
+with tab4:
+    render_inbox_tab(
+        find_dates=find_dates, find_amounts=find_amounts, find_hospital=find_hospital,
+        guess_kind=guess_kind, find_drugs=find_drugs,
+        load_data=load_data, load_rx=load_rx,
+        append_row=append_row, append_rx=append_rx, sync_kakeibo=sync_kakeibo,
+        kind_options=KIND_OPTIONS, pay_methods=PAY_METHODS, rx_kinds=RX_KINDS,
+    )
 
 # ---------- タブ2：履歴・月合計 ----------
 with tab2:
