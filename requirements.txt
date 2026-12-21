@@ -1,9 +1,3 @@
 streamlit
 pandas
 gspread
-pytesseract
-pillow
-numpy
-opencv-python-headless
-requests
-google-auth
