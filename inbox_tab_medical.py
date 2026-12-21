@@ -27,6 +27,7 @@ import re
 import pandas as pd
 import streamlit as st
 
+from drug_parse import find_drugs_table
 from inbox import list_pending, mark_discarded, mark_imported
 
 DEST = "医療費"            # 受付箱の「宛先」
@@ -118,7 +119,11 @@ def render_inbox_tab(*, find_dates, find_amounts, find_hospital, guess_kind, fin
     amounts = amounts[:8]
     hospital = find_hospital(text_raw) or find_hospital(text_lines)
     kind = guess_kind(text_raw + "\n" + text_lines)
-    drugs = (find_drugs(text_raw) or find_drugs(text_lines)) if kind == "調剤" else []
+    drugs, usage_hints = [], []
+    if kind == "調剤":
+        drugs = find_drugs(text_raw) or find_drugs(text_lines)        # 従来の形（「1 内服 薬名」）
+        if not drugs:                                                   # 表の形の調剤明細書
+            drugs, usage_hints = find_drugs_table(text_raw, text_lines)
 
     with st.expander("📄 読み取った文字（確認用）"):
         st.text(text if text.strip() else "（文字を読み取れませんでした）")
@@ -178,36 +183,54 @@ def render_inbox_tab(*, find_dates, find_amounts, find_hospital, guess_kind, fin
             key=k + "rx",
         )
         st.caption("病名の欄が空の薬には、病名が1つだけのとき、その病名を自動で入れて登録します。")
+        if usage_hints:
+            st.caption(
+                "明細に出ている服用のタイミング： " + " ／ ".join(usage_hints)
+                + "（どの薬のものかは、表の形では読み取れません。原本を見て、「用法」の欄に入れてください）"
+            )
         if not drugs:
             st.caption("薬の名前が読み取れませんでした。調剤明細書も送るか、上の表に直接入力してください（行は表の下の＋で増やせます）。")
+
+    rx_only = False
+    if kind_sel == "調剤":
+        rx_only = st.checkbox(
+            "薬の記録だけ登録する（金額は、別の領収証で登録するとき。二重に計上しないためのものです）",
+            value=bool(drugs),                 # 薬が読み取れた（＝調剤明細書）ときは、初めからオン。支払いも同じ書類なら、外してください
+            key=k + "rxonly",
+        )
 
     # --- 登録 ---
     if st.button("登録する", type="primary", key=k + "save"):
         person = new_person.strip() or picked_person
+        has_rx = rx_df is not None and bool(rx_df["薬名"].fillna("").astype(str).str.strip().any())
         if not person:
             st.warning("受診者を選ぶか入力してください。")
-        elif amt == 0:
+        elif rx_only and not has_rx:
+            st.warning("登録する薬がありません。薬の表に、薬の名前を入れてください。")
+        elif not rx_only and amt == 0:
             st.warning("金額が0円です。金額を入力してください。")
         else:
-            dup = bool(
-                (
-                    (df_med["日付"] == pd.Timestamp(d_in))
-                    & (df_med["医療機関"] == hosp.strip())
-                    & (df_med["金額"] == int(amt))
-                ).any()
-            )
+            dup = False
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            append_row({
-                "日付": d_in.strftime("%Y-%m-%d"),
-                "受診者": person,
-                "医療機関": hosp.strip(),
-                "金額": int(amt),
-                "支払方法": pay,
-                "病名": "、".join(conds),
-                "メモ": memo.strip(),
-                "登録日時": now,
-                "区分": kind_sel,
-            })
+            if not rx_only:
+                dup = bool(
+                    (
+                        (df_med["日付"] == pd.Timestamp(d_in))
+                        & (df_med["医療機関"] == hosp.strip())
+                        & (df_med["金額"] == int(amt))
+                    ).any()
+                )
+                append_row({
+                    "日付": d_in.strftime("%Y-%m-%d"),
+                    "受診者": person,
+                    "医療機関": hosp.strip(),
+                    "金額": int(amt),
+                    "支払方法": pay,
+                    "病名": "、".join(conds),
+                    "メモ": memo.strip(),
+                    "登録日時": now,
+                    "区分": kind_sel,
+                })
             n_rx = 0
             if kind_sel == "調剤" and rx_df is not None:
                 recs = []
@@ -233,15 +256,16 @@ def render_inbox_tab(*, find_dates, find_amounts, find_hospital, guess_kind, fin
                 if recs:
                     append_rx(recs)
                     n_rx = len(recs)
-            ym = d_in.strftime("%Y-%m")
-            result, err = sync_kakeibo(ym)
-            msg = "登録しました。"
+            msg = "登録しました。" if not rx_only else "薬の記録だけ登録しました（金額は登録していません）。"
             if n_rx:
-                msg += f"処方の薬 {n_rx} 件も記録しました。"
-            if result:
-                msg += f"家計簿の{ym}の医療費を{result}しました。"
-            if err:
-                msg += " ⚠️ " + err
+                msg += f"処方の薬 {n_rx} 件も記録しました。" if not rx_only else f"処方の薬 {n_rx} 件を記録しました。"
+            if not rx_only:
+                ym = d_in.strftime("%Y-%m")
+                result, err = sync_kakeibo(ym)
+                if result:
+                    msg += f"家計簿の{ym}の医療費を{result}しました。"
+                if err:
+                    msg += " ⚠️ " + err
             try:
                 mark_imported(_creds(), st.secrets["INBOX_SHEET_ID"], iid, clear_text=True)
                 msg += " 受付箱の読み取り文字は消しました。"
